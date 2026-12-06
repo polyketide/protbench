@@ -20,6 +20,11 @@ dependencies = []
 [project.optional-dependencies]
 dev = ["pytest>=7.0"]
 
+[project.urls]
+Homepage = "https://github.com/polyketide/protbench"
+Repository = "https://github.com/polyketide/protbench"
+Issues = "https://github.com/polyketide/protbench/issues"
+
 [project.scripts]
 protbench = "protbench.cli:main"
 

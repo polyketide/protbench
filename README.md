@@ -10,6 +10,10 @@ and repeat-linker verification**.
 import test in CI). All execution is local and offline; unpublished protein sequences and sequencing
 traces never leave the machine.
 
+![protbench preflight charge curve and Sanger Q20 window collapse detection](examples/preflight_and_sanger.svg)
+
+*Generated offline by `protbench.plot.write_overview_svg()` with zero external plotting dependencies.*
+
 ## Modules
 
 | Module | What it does | Failure modes it refuses or flags |
