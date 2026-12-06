@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "protbench"
+version = "0.1.0"
+description = "Zero-dependency bench toolkit for protein biophysics preflight, concentration/aliquot planning, and Sanger .ab1 trace QC"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+keywords = ["protein-engineering", "biophysics", "enzymology", "sanger-sequencing", "ab1", "nanodrop", "python"]
+classifiers = [
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+protbench = "protbench.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["protbench*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

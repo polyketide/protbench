@@ -1,0 +1,58 @@
+# protbench
+
+[![ci](https://github.com/polyketide/protbench/actions/workflows/ci.yml/badge.svg)](https://github.com/polyketide/protbench/actions/workflows/ci.yml)
+
+Zero-dependency bench toolkit for protein engineering and purification: **sequence biophysical preflight**,
+**A280 / cofactor-aware concentration and aliquot planning**, and **pure-Python Sanger `.ab1` trace QC
+and repeat-linker verification**.
+
+**Standard library only.** Runs on bare Python >= 3.10 with nothing else installed (verified by an AST
+import test in CI). All execution is local and offline; unpublished protein sequences and sequencing
+traces never leave the machine.
+
+## Modules
+
+| Module | What it does | Failure modes it refuses or flags |
+| :--- | :--- | :--- |
+| `protbench.preflight` | MW, Pace `ε280`, Bjellqvist `pI`, net charge vs. pH grid, Kyte–Doolittle GRAVY, Ikai aliphatic index, 11-aa charge patches, chemical/glyc liability motifs, buffer pH starting guide | Near-neutral `pI` aggregation zone (`6.0–8.5`), Cys redox requirements, positive GRAVY hydrophobicity |
+| `protbench.conc` | Aqueous & 6 M GdnHCl Pace (1995) `ε280`, A280 / NanoDrop BSA-mode conversion, chromophore bias flags (`PLP`, `flavin`, `heme`, `P450`), stock/diluent aliquot planner | Refuses `ε280 = 0`, negative/NaN readings, multi-record FASTA, upward dilution (`target > stock`), negative dead volume; strips FASTA headers before counting residues |
+| `protbench.sanger` | Pure-stdlib ABIF binary `.ab1` parser (`PBAS`/`PCON`), contiguous `Q20` trust window, batch folder triage, flank-anchored `(GGGGS)xN` repeat-linker integrity check | Internal `Q40/Q3/Q40` quality collapses split the `Q20` window; non-multiple-of-15-bp junction basecall slips flagged `AMBIGUOUS` instead of fake collapse |
+
+## Install & verify
+
+```bash
+pip install git+https://github.com/polyketide/protbench
+protbench --selftest
+```
+
+## CLI examples
+
+```bash
+# Sequence biophysical preflight before purification
+protbench preflight --seq "MHHHHHHSSGLVPRGSHMGK..."
+
+# Convert a NanoDrop BSA-mode reading with chromophore warning
+protbench conc --seq protein.fasta --reading 1.24 --mode bsa --chromophore plp
+
+# Plan 10 x 50 uL aliquots at 2 mg/mL from an 8.5 mg/mL stock with 50 uL dead volume
+protbench aliquot --current 8.5 --target 2.0 --n 10 --vol 50 --dead 50
+
+# Triage a folder of Sanger .ab1 traces offline (no Biopython needed)
+protbench ab1 ./sanger_run/
+```
+
+## Python usage
+
+```python
+from protbench import ab1_linker_check, aliquot_plan, conc_from_reading, preflight_sequence
+
+pf = preflight_sequence("MDDDDEEEAAAKW" * 4)
+print(pf["pI"], pf["buffer_recommendation"])
+
+conc = conc_from_reading("MDDDDEEEAAAKW" * 4, reading=0.85, mode="a280", dilution=2.0)
+plan = aliquot_plan(conc["mg_per_mL"], target=1.0, n_aliquots=6, volume_each=50.0, dead_volume_uL=25.0)
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
