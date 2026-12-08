@@ -329,3 +329,190 @@ def ab1_linker_check(
         "n_reads": len(paths),
         "results": results,
     }
+
+
+def read_ab1_traces(source: str | Path | bytes, name: str = "trace.ab1") -> dict[str, Any]:
+    """Parse basecalls, Phred qualities, and 4-channel chromatogram traces (DATA9..12, FWO_1, PLOC) from ABIF bytes or path."""
+    if isinstance(source, (bytes, bytearray)):
+        raw = bytes(source)
+        fname = name
+    else:
+        p = Path(source)
+        if not p.is_file():
+            return {"ok": False, "error": f"missing file: {source}"}
+        raw = p.read_bytes()
+        fname = p.name
+
+    if len(raw) < 34 or raw[:4] != b"ABIF":
+        return {"ok": False, "error": "not an ABIF (.ab1) file: missing 'ABIF' magic header"}
+    _tag, _num, _etype, esize, nelems, _dsize, doff, _dh = struct.unpack(">4sihhiiii", raw[6:34])
+    if esize != 28 or nelems <= 0 or doff < 0 or doff + nelems * 28 > len(raw):
+        return {"ok": False, "error": "corrupt ABIF directory header"}
+
+    wanted = {"PBAS", "PCON", "FWO_", "PLOC", "DATA"}
+    tags: dict[tuple[str, int], tuple[int, int, bytes]] = {}
+    for i in range(nelems):
+        off = doff + i * 28
+        tag_b, num, etype, es, ne, dsize, data_off, _dh = struct.unpack(">4sihhiiii", raw[off:off + 28])
+        tag = tag_b.decode("latin1", errors="replace")
+        if tag not in wanted:
+            continue
+        if dsize <= 4:
+            payload = raw[off + 20:off + 20 + dsize]
+        else:
+            if data_off < 0 or data_off + dsize > len(raw):
+                return {"ok": False, "error": f"ABIF tag {tag}{num} points outside file bounds"}
+            payload = raw[data_off:data_off + dsize]
+        tags[(tag, num)] = (etype, ne, payload)
+
+    pbas = tags.get(("PBAS", 2)) or tags.get(("PBAS", 1))
+    pcon = tags.get(("PCON", 2)) or tags.get(("PCON", 1))
+    if pbas is None or pcon is None:
+        return {"ok": False, "error": "ABIF file lacks PBAS or PCON tag"}
+    seq = pbas[2].decode("ascii", errors="replace").strip()
+    quals = list(pcon[2][:len(seq)])
+    if len(quals) != len(seq):
+        return {"ok": False, "error": f"PBAS length ({len(seq)}) != PCON length ({len(quals)})"}
+
+    fwo_entry = tags.get(("FWO_", 1))
+    fwo = fwo_entry[2].decode("ascii", errors="replace")[:4].upper() if fwo_entry else "GATC"
+    if sorted(fwo) != ["A", "C", "G", "T"]:
+        fwo = "GATC"
+
+    ploc_entry = tags.get(("PLOC", 2)) or tags.get(("PLOC", 1))
+    ploc: list[int] = []
+    if ploc_entry and len(ploc_entry[2]) >= 2 * len(seq):
+        n_loc = len(ploc_entry[2]) // 2
+        ploc = list(struct.unpack(f">{n_loc}H", ploc_entry[2][:2 * n_loc]))[:len(seq)]
+
+    channels: dict[str, list[int]] = {}
+    have_raw_traces = all(("DATA", ch_num) in tags for ch_num in (9, 10, 11, 12))
+    trace_source = "abif_data9_12" if have_raw_traces else "synthesized_from_pbas"
+    if have_raw_traces and ploc:
+        for idx, ch_num in enumerate((9, 10, 11, 12)):
+            _et, _ne, pay = tags[("DATA", ch_num)]
+            n_pts = len(pay) // 2
+            vals = list(struct.unpack(f">{n_pts}h", pay[:2 * n_pts]))
+            channels[fwo[idx]] = [max(0, int(v)) for v in vals]
+    else:
+        # Fallback display waveform synthesized honestly from PBAS + PCON when DATA9..12 are absent
+        step = 10
+        n_pts = max(20, len(seq) * step + 20)
+        ploc = [10 + i * step for i in range(len(seq))]
+        channels = {b: [0] * n_pts for b in "GATC"}
+        for pos_idx, (base, q) in enumerate(zip(seq, quals)):
+            b = base.upper()
+            center = ploc[pos_idx]
+            amp = 220 + int(q) * 18
+            target_bases = [b] if b in channels else ["G", "A", "T", "C"]
+            scale = 1.0 if b in channels else 0.35
+            for tb in target_bases:
+                arr = channels[tb]
+                for dx in range(-9, 10):
+                    xi = center + dx
+                    if 0 <= xi < n_pts:
+                        # Rational bell approximation (zero math/exp import needed, though math is available)
+                        g = int(amp * scale / (1.0 + 0.14 * dx * dx))
+                        if g > arr[xi]:
+                            arr[xi] = g
+
+    # Secondary-peak (mixed clone / heterozygous base) audit at called peak positions
+    mixed_peaks: list[dict[str, Any]] = []
+    n_trace = min((len(v) for v in channels.values()), default=0)
+    for i, pk in enumerate(ploc):
+        if 0 <= pk < n_trace:
+            by_base = sorted(((channels[b][pk], b) for b in "GATC"), reverse=True)
+            top_v, top_b = by_base[0]
+            sec_v, sec_b = by_base[1]
+            if top_v >= 150 and sec_v / max(1, top_v) >= 0.25:
+                mixed_peaks.append({
+                    "pos_1based": i + 1,
+                    "called": seq[i],
+                    "primary_base": top_b,
+                    "secondary_base": sec_b,
+                    "ratio": round(sec_v / top_v, 2),
+                    "sample_x": pk,
+                })
+
+    lo, hi = q20_window(quals)
+    return {
+        "ok": True,
+        "file": fname,
+        "length": len(seq),
+        "meanQ": _mean_q(quals),
+        "q20_window": [lo, hi],
+        "q20_window_len": hi - lo,
+        "n_count": sum(1 for c in seq if c in "Nn"),
+        "trace_source": trace_source,
+        "seq": seq,
+        "quals": quals,
+        "ploc": ploc,
+        "channels": channels,
+        "mixed_peaks": mixed_peaks,
+    }
+
+
+def write_ab1_with_traces(
+    path: str | Path,
+    seq: str,
+    quals: list[int],
+    *,
+    mixed_sites: dict[int, tuple[str, float]] | None = None,
+) -> Path:
+    """Write a complete valid ABIF `.ab1` file including FWO_1, PLOC2, and 4-channel DATA9..12 waveforms."""
+    seq_b = seq.encode("ascii")
+    qual_b = bytes(max(0, min(93, int(q))) for q in quals)
+    if len(seq_b) != len(qual_b):
+        raise ValueError("seq and quals must have equal length")
+
+    step = 10
+    n_pts = len(seq) * step + 24
+    ploc = [12 + i * step for i in range(len(seq))]
+    ch: dict[str, list[int]] = {b: [8 + ((j * 7) % 9) for j in range(n_pts)] for b in "GATC"}
+    mixed_sites = mixed_sites or {}
+
+    for i, (base, q) in enumerate(zip(seq.upper(), quals)):
+        cx = ploc[i]
+        amp = 260 + int(q) * 20
+        b_main = base if base in ch else "A"
+        for dx in range(-9, 10):
+            xi = cx + dx
+            if 0 <= xi < n_pts:
+                ch[b_main][xi] += int(amp / (1.0 + 0.16 * dx * dx))
+        if i in mixed_sites:
+            sec_b, frac = mixed_sites[i]
+            for dx in range(-9, 10):
+                xi = cx + dx
+                if 0 <= xi < n_pts:
+                    ch[sec_b][xi] += int(amp * frac / (1.0 + 0.16 * dx * dx))
+
+    payloads: list[tuple[bytes, int, int, int, int, bytes]] = [
+        (b"FWO_", 1, 2, 1, 4, b"GATC"),
+        (b"PBAS", 2, 2, 1, len(seq_b), seq_b),
+        (b"PCON", 2, 2, 1, len(qual_b), qual_b),
+        (b"PLOC", 2, 4, 2, len(ploc), struct.pack(f">{len(ploc)}H", *ploc)),
+        (b"DATA", 9, 4, 2, n_pts, struct.pack(f">{n_pts}h", *ch["G"])),
+        (b"DATA", 10, 4, 2, n_pts, struct.pack(f">{n_pts}h", *ch["A"])),
+        (b"DATA", 11, 4, 2, n_pts, struct.pack(f">{n_pts}h", *ch["T"])),
+        (b"DATA", 12, 4, 2, n_pts, struct.pack(f">{n_pts}h", *ch["C"])),
+    ]
+
+    cur_off = 128
+    blob_parts: list[bytes] = []
+    dir_parts: list[bytes] = []
+    for tag, num, etype, esize, nelems, pay in payloads:
+        dsize = len(pay)
+        if dsize <= 4:
+            inline = pay.ljust(4, b"\x00")
+            dir_parts.append(struct.pack(">4sihhii", tag, num, etype, esize, nelems, dsize) + inline + struct.pack(">i", 0))
+        else:
+            dir_parts.append(struct.pack(">4sihhiiii", tag, num, etype, esize, nelems, dsize, cur_off, 0))
+            blob_parts.append(pay)
+            cur_off += dsize
+
+    dir_bytes = b"".join(dir_parts)
+    tdir_entry = struct.pack(">4sihhiiii", b"tdir", 1, 1023, 28, len(payloads), len(dir_bytes), cur_off, 0)
+    header = (b"ABIF" + struct.pack(">h", 101) + tdir_entry).ljust(128, b"\x00")
+    out = Path(path)
+    out.write_bytes(header + b"".join(blob_parts) + dir_bytes)
+    return out

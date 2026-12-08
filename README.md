@@ -1,6 +1,6 @@
 # protbench
 
-[![ci](https://github.com/polyketide/protbench/actions/workflows/ci.yml/badge.svg)](https://github.com/polyketide/protbench/actions/workflows/ci.yml)
+[![ci](https://github.com/polyketide/protbench/actions/workflows/ci.yml/badge.svg)](https://github.com/polyketide/protbench/actions/workflows/ci.yml) [![webapp](https://img.shields.io/badge/Web_App-Live_(Zero--Install_·_EN%2F日本語)-2563eb)](https://polyketide.github.io/protbench/)
 
 Zero-dependency bench toolkit for protein engineering and purification: **sequence biophysical preflight**,
 **A280 / cofactor-aware concentration and aliquot planning**, and **pure-Python Sanger `.ab1` trace QC
@@ -28,6 +28,18 @@ protbench ab1 examples/demo/clone_A01.ab1 > examples/demo/sanger_qc_output.json
 ```
 
 ![protbench CLI terminal run screenshot](examples/demo/terminal_demo.png)
+
+
+### Interactive HTML: Choose Mode A (Browser) or Mode B (CLI `--html`)
+
+- **Mode A (Zero-Install Browser App)**: **[▶ Open Live Web App (`https://polyketide.github.io/protbench/`)](https://polyketide.github.io/protbench/)** — runs the unmodified Python stdlib package locally in your browser via WebAssembly (`EN / 日本語` toggle, `0` bytes uploaded to any server, one-click offline `.html` export).
+- **Mode B (Offline Single-File HTML from CLI)**: generate a zero-CDN standalone interactive file ([`examples/demo/sanger_qc_report.html`](examples/demo/sanger_qc_report.html)) for local review or automated pipelines:
+
+```bash
+protbench ab1 examples/demo/clone_A01.ab1 --html examples/demo/sanger_qc_report.html
+```
+
+![protbench interactive browser web app preview](examples/demo/webapp_preview.png)
 
 ## Modules
 

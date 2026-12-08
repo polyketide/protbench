@@ -9,7 +9,8 @@ from pathlib import Path
 
 from .conc import aliquot_plan, conc_from_reading, seq_props
 from .preflight import preflight_sequence
-from .sanger import ab1_linker_check, ab1_qc_batch, ab1_read, q20_window, write_ab1_synthetic
+from .html_report import render_ab1_html, render_preflight_html, write_html
+from .sanger import ab1_linker_check, ab1_qc_batch, ab1_read, q20_window, read_ab1_traces, write_ab1_synthetic
 
 
 def selftest(quiet: bool = False) -> int:
@@ -83,6 +84,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_pre = sub.add_parser("preflight", help="Sequence-layer biophysical preflight.")
     p_pre.add_argument("--seq", required=True, help="Amino-acid sequence or FASTA file.")
+    p_pre.add_argument("--html", help="Optional path to write a standalone interactive HTML report.")
 
     p_conc = sub.add_parser("conc", help="Convert A280 or NanoDrop BSA reading to mg/mL and uM.")
     p_conc.add_argument("--seq", required=True)
@@ -103,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_ab1 = sub.add_parser("ab1", help="QC one .ab1 file or a folder of .ab1 chromatograms.")
     p_ab1.add_argument("target", help="Path to a .ab1 file or folder.")
+    p_ab1.add_argument("--html", help="Optional path to write a standalone 4-color chromatogram HTML report.")
 
     args = ap.parse_args(argv)
     if args.selftest:
@@ -110,7 +113,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "preflight":
         src = Path(args.seq).read_text(encoding="utf-8") if Path(args.seq).is_file() else args.seq
-        print(json.dumps(preflight_sequence(src), indent=2))
+        res = preflight_sequence(src)
+        if args.html:
+            write_html(render_preflight_html(res), args.html)
+        print(json.dumps(res, indent=2))
         return 0
     if args.cmd == "conc":
         src = Path(args.seq).read_text(encoding="utf-8") if Path(args.seq).is_file() else args.seq
@@ -126,6 +132,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "ab1":
         p = Path(args.target)
         res = ab1_qc_batch(p) if p.is_dir() else ab1_read(p)
+        if args.html and p.is_file():
+            write_html(render_ab1_html(read_ab1_traces(p)), args.html)
         print(json.dumps(res, indent=2))
         return 0
 

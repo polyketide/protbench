@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>protbench — Sequence Biophysical Preflight</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#f8fafc;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Hiragino Sans","Noto Sans JP",sans-serif;padding:24px}
+  .wrap{max-width:1040px;margin:0 auto}
+  .hdr{background:#0f172a;color:#f8fafc;padding:16px 22px;border-radius:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:18px}
+  .hdr h1{font-size:17px;font-weight:700}
+  .btn{border:1px solid #475569;background:#1e293b;color:#e2e8f0;padding:6px 12px;border-radius:7px;font-size:12px;cursor:pointer;text-decoration:none;font-weight:600}
+  .btn.act{background:#2563eb;border-color:#3b82f6;color:#fff}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+  .card{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px}
+  .lbl{font-size:11.5px;color:#64748b;font-weight:600;margin-bottom:4px}
+  .val{font-size:20px;font-weight:700;font-family:"SF Mono",Menlo,Consolas,monospace}
+  .panel{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:18px;margin-bottom:16px}
+  .flag{padding:8px 12px;border-radius:8px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:13px;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1 data-en="protbench — Protein Biophysical Preflight Report" data-ja="protbench — タンパク質物理化学プレフライトレポート">protbench — Protein Biophysical Preflight Report</h1>
+      <div style="font-size:12px;color:#94a3b8;margin-top:3px" data-en="100% Standalone HTML (Zero Network)" data-ja="完全スタンドアロンHTML（通信ゼロ）">100% Standalone HTML (Zero Network)</div>
+    </div>
+    <div style="display:flex;gap:8px">
+      <a class="btn" href="https://polyketide.github.io/protbench/" target="_blank" rel="noopener" data-en="🌐 Open Live Web App" data-ja="🌐 ブラウザ版を開く">🌐 Open Live Web App</a>
+      <button class="btn act" id="b-en" onclick="setLang('en')">EN</button>
+      <button class="btn" id="b-ja" onclick="setLang('ja')">日本語</button>
+    </div>
+  </div>
+  <div class="grid" id="cards"></div>
+  <div class="panel">
+    <div style="font-weight:700;margin-bottom:10px" data-en="Net Charge Z vs. pH &amp; Buffer Guidance" data-ja="正味電荷 Z vs. pH 曲線および推奨バッファー">Net Charge Z vs. pH &amp; Buffer Guidance</div>
+    <div id="svg-box"></div>
+    <div id="flags"></div>
+  </div>
+</div>
+<script>
+const PF = {"ok":true,"length":127,"mw_Da":13762.57,"eps280_reduced":6990.0,"eps280_cystine":6990.0,"a280_0.1pct_reduced":0.5079,"pI":5.84,"gravy":-0.18,"aliphatic_index":97.64,"aromaticity":0.0394,"counts":{"C":0,"M":4,"W":1,"Y":1,"H":6},"net_charge_grid":{"5.0":4.49,"6.0":-0.73,"6.5":-2.58,"7.0":-3.69,"7.4":-4.23,"8.0":-4.77,"8.5":-5.11,"9.0":-5.61},"charge_patches":{"window":11,"max_pos":{"q":2.0,"start":5},"max_neg":{"q":-5.0,"start":100}},"liabilities":{"deamidation_NG_NS":[40,52],"isomerization_DG_DS":[],"N_glyc_sequon_NxST":[59,110]},"buffer_recommendation":{"recommended_pH":8.0,"rationale":"acidic pI (5.84); work above pI at pH 8.0 (>=1.5 units away) to keep net negative charge","flags":[]},"note":"sequence-layer dry starting point; thermal Tm and 3D aggregation hotspots still require measurement/structure"};
+let LANG = 'en';
+function setLang(l){
+  LANG = l;
+  document.getElementById('b-en').classList.toggle('act', l==='en');
+  document.getElementById('b-ja').classList.toggle('act', l==='ja');
+  document.querySelectorAll('[data-en]').forEach(el=>{ el.textContent = el.getAttribute('data-'+l); });
+  render();
+}
+function render(){
+  if(!PF.ok){ document.getElementById('cards').innerHTML = '<div class="card">'+PF.error+'</div>'; return; }
+  const br = PF.buffer_recommendation || {};
+  const items = [
+    [LANG==='en'?'Length':'アミノ酸長', (PF.length_aa||PF.n_aa)+' aa'],
+    [LANG==='en'?'Molecular Weight':'分子量 (MW)', (PF.mw_Da/1000).toFixed(2)+' kDa'],
+    [LANG==='en'?'Isoelectric Point (pI)':'等電点 (pI)', PF.pI],
+    [LANG==='en'?'Extinction ε280 (red)':'モル吸光係数 ε280', PF.eps280_reduced+' M⁻¹cm⁻¹'],
+    [LANG==='en'?'GRAVY Hydropathy':'GRAVY 疎水性度', PF.gravy],
+    [LANG==='en'?'Recommended Buffer pH':'推奨初期バッファー pH', 'pH '+(br.recommended_pH||'—')]
+  ];
+  document.getElementById('cards').innerHTML = items.map(x=>'<div class="card"><div class="lbl">'+x[0]+'</div><div class="val">'+x[1]+'</div></div>').join('');
+  const grid = PF.charge_vs_pH || [];
+  if(grid.length){
+    const W=760, H=230, x0=55, x1=730, y0=20, y1=195;
+    const zs = grid.map(g=>g.Z ?? g.charge ?? 0);
+    const zMax = Math.max(5, ...zs.map(Math.abs));
+    const sx = p => x0 + ((p - grid[0].pH)/(grid[grid.length-1].pH - grid[0].pH))*(x1-x0);
+    const sy = z => (y0+y1)/2 - (z / zMax)*((y1-y0)/2 - 10);
+    const pts = grid.map(g=>sx(g.pH).toFixed(1)+','+sy(g.Z ?? g.charge ?? 0).toFixed(1)).join(' ');
+    const yZero = sy(0).toFixed(1);
+    document.getElementById('svg-box').innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:780px;height:auto">
+      <rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="#f8fafc" stroke="#cbd5e1"/>
+      <line x1="${x0}" y1="${yZero}" x2="${x1}" y2="${yZero}" stroke="#94a3b8" stroke-dasharray="4,3"/>
+      <polyline fill="none" stroke="#2563eb" stroke-width="2.4" points="${pts}"/>
+      <circle cx="${sx(PF.pI).toFixed(1)}" cy="${yZero}" r="5" fill="#dc2626"/>
+      <text x="${sx(PF.pI)+8}" y="${Number(yZero)-6}" font-size="12" fill="#dc2626" font-weight="bold">pI ${PF.pI}</text>
+      <text x="${(x0+x1)/2}" y="${H-6}" font-size="12" text-anchor="middle" fill="#334155">pH (${grid[0].pH} – ${grid[grid.length-1].pH})</text>
+    </svg>`;
+  }
+  const fl = (br.flags||[]);
+  document.getElementById('flags').innerHTML = fl.map(f=>'<div class="flag">• '+f+'</div>').join('');
+}
+render();
+</script>
+</body>
+</html>
