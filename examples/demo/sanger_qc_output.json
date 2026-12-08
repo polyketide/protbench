@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "file": "clone_A01.ab1",
+  "length": 180,
+  "meanQ": 40.9,
+  "q20_window": [
+    0,
+    180
+  ],
+  "q20_window_len": 180,
+  "n_count": 0,
+  "n_positions": [],
+  "profile": [
+    {
+      "start": 0,
+      "end": 100,
+      "meanQ": 41.3
+    },
+    {
+      "start": 100,
+      "end": 180,
+      "meanQ": 40.3
+    }
+  ]
+}

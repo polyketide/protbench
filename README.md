@@ -14,6 +14,21 @@ traces never leave the machine.
 
 *Generated offline by `protbench.plot.write_overview_svg()` with zero external plotting dependencies.*
 
+## Quick Demo (Input → Command → Output)
+
+| Step | Clickable sample file(s) | Format & contents |
+| :--- | :--- | :--- |
+| **Input** | [`examples/demo/ecfabg_his6.fasta`](examples/demo/ecfabg_his6.fasta) · [`examples/demo/clone_A01.ab1`](examples/demo/clone_A01.ab1) | Public `EcFabG-His6` construct FASTA and binary ABIF Sanger `.ab1` chromatogram trace |
+| **Runner** | [`examples/demo/run_demo.sh`](examples/demo/run_demo.sh) | Reproducible preflight & Sanger QC script |
+| **Output** | [`examples/demo/preflight_output.json`](examples/demo/preflight_output.json) · [`examples/demo/sanger_qc_output.json`](examples/demo/sanger_qc_output.json) | MW, Pace `ε280`, Bjellqvist `pI`, liability/buffer report, plus contiguous Phred `Q20` window & secondary-peak QC |
+
+```bash
+protbench preflight --seq examples/demo/ecfabg_his6.fasta > examples/demo/preflight_output.json
+protbench ab1 examples/demo/clone_A01.ab1 > examples/demo/sanger_qc_output.json
+```
+
+![protbench CLI terminal run screenshot](examples/demo/terminal_demo.png)
+
 ## Modules
 
 | Module | What it does | Failure modes it refuses or flags |
