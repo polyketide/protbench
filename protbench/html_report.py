@@ -40,6 +40,7 @@ def render_ab1_html(trace_data: dict[str, Any]) -> str:
   canvas{{display:block}}
   .badge{{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;margin:3px 4px 3px 0;cursor:pointer}}
   .b-warn{{background:#fef3c7;color:#92400e;border:1px solid #fcd34d}}
+  .b-bleed{{background:#f1f5f9;color:#475569;border:1px solid #cbd5e1}}
   .b-ok{{background:#dcfce7;color:#166534;border:1px solid #86efac}}
 </style>
 </head>
@@ -88,19 +89,32 @@ function setLang(l){{
 }}
 function renderMeta(){{
   if(!DATA.ok){{ document.getElementById('metrics').innerHTML = '<div class="card">'+DATA.error+'</div>'; return; }}
+  const clsLabel = (DATA.trace_class || '—') + (DATA.zero_pcon_strong_trace ? ' · ZERO-PCON STRONG' : '');
+  const stLabel = (DATA.st_span !== undefined ? DATA.st_span + ' bp' : '—');
   const cards = [
     [LANG==='en'?'Read Length':'読取塩基長', DATA.length+' bp'],
     [LANG==='en'?'Mean Phred Q':'平均 Phred 品質', DATA.meanQ],
     [LANG==='en'?'Contiguous Q20 Window':'連続 Q20 信頼区間', DATA.q20_window[0]+'–'+DATA.q20_window[1]+' ('+DATA.q20_window_len+' bp)'],
-    [LANG==='en'?'Secondary / Mixed Peaks':'副ピーク（混入疑い）', (DATA.mixed_peaks||[]).length]
+    [LANG==='en'?'Single-Template Span (ST)':'単一鋳型連続長 (ST)', stLabel],
+    [LANG==='en'?'5-Tier Trace Class':'5段階波形判定', clsLabel],
+    [LANG==='en'?'Loading / Decay':'鋳型量・減衰診断', DATA.loading_diagnosis || '—']
   ];
-  document.getElementById('metrics').innerHTML = cards.map(c=>'<div class="card"><div class="lbl">'+c[0]+'</div><div class="val">'+c[1]+'</div></div>').join('');
+  document.getElementById('metrics').innerHTML = cards.map(c=>'<div class="card"><div class="lbl">'+c[0]+'</div><div class="val" style="font-size:16px">'+c[1]+'</div></div>').join('');
   const mb = document.getElementById('mixed-bar');
   const mp = DATA.mixed_peaks||[];
+  const zpBadge = DATA.zero_pcon_strong_trace
+    ? '<span class="badge b-warn">'+(LANG==='en'?'⚠ Zero-PCON strong trace (h1='+DATA.h1_body_med+' RFU) — inspect waveforms/.seq parity':'⚠ PCON=0 強蛍光波形 (h1='+DATA.h1_body_med+' RFU) — 波形・.seq 一致性を要確認')+'</span>'
+    : '';
   if(!mp.length){{
-    mb.innerHTML = '<span class="badge b-ok">'+(LANG==='en'?'✓ 0 secondary peaks >= 25% detected':'✓ 25%以上の副ピークなし（単一クローン）')+'</span>';
+    mb.innerHTML = zpBadge + '<span class="badge b-ok">'+(LANG==='en'?'✓ 0 secondary peaks >= 25% detected':'✓ 25%以上の副ピークなし（単一クローン）')+'</span>';
   }} else {{
-    mb.innerHTML = mp.map(m=>'<span class="badge b-warn" onclick="jumpTo('+m.sample_x+')">⚠ pos '+m.pos_1based+': '+m.primary_base+'/'+m.secondary_base+' ('+Math.round(m.ratio*100)+'%) — '+(LANG==='en'?'click to inspect':'クリックで移動')+'</span>').join('');
+    const badges = mp.map(m=>{{
+      if(m.sec_is_neighbor){{
+        return '<span class="badge b-bleed" onclick="jumpTo('+m.sample_x+')">↷ '+(LANG==='en'?'Neighbor bleed pos ':'隣接漏れ pos ')+m.pos_1based+': '+m.primary_base+'/'+m.secondary_base+' ('+Math.round(m.ratio*100)+'%)</span>';
+      }}
+      return '<span class="badge b-warn" onclick="jumpTo('+m.sample_x+')">⚠ '+(LANG==='en'?'Mixed pos ':'混入疑い pos ')+m.pos_1based+': '+m.primary_base+'/'+m.secondary_base+' ('+Math.round(m.ratio*100)+'%) — '+(LANG==='en'?'click to inspect':'クリックで移動')+'</span>';
+    }}).join('');
+    mb.innerHTML = zpBadge + badges;
   }}
 }}
 function jumpTo(sampleX){{

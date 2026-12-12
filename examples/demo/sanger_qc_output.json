@@ -8,6 +8,22 @@
     180
   ],
   "q20_window_len": 180,
+  "st_span": 180,
+  "st_window": [
+    0,
+    180
+  ],
+  "st_meanQ": 40.9,
+  "trace_class": "SHORT_CLEAN",
+  "amp_early": 0.0,
+  "amp_late": 0.0,
+  "r_decay": 0.0,
+  "loading_diagnosis": "NO_RAW_DATA1_4",
+  "h1_body_med": 1112.0,
+  "med_f2_body": 0.0108,
+  "zero_pcon_strong_trace": false,
+  "n_mixed_peaks": 1,
+  "n_mixed_non_neighbor": 1,
   "n_count": 0,
   "n_positions": [],
   "profile": [

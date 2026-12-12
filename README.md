@@ -47,7 +47,7 @@ protbench ab1 examples/demo/clone_A01.ab1 --html examples/demo/sanger_qc_report.
 | :--- | :--- | :--- |
 | `protbench.preflight` | MW, Pace `ε280`, Bjellqvist `pI`, net charge vs. pH grid, Kyte–Doolittle GRAVY, Ikai aliphatic index, 11-aa charge patches, chemical/glyc liability motifs, buffer pH starting guide | Near-neutral `pI` aggregation zone (`6.0–8.5`), Cys redox requirements, positive GRAVY hydrophobicity |
 | `protbench.conc` | Aqueous & 6 M GdnHCl Pace (1995) `ε280`, A280 / NanoDrop BSA-mode conversion, chromophore bias flags (`PLP`, `flavin`, `heme`, `P450`), stock/diluent aliquot planner | Refuses `ε280 = 0`, negative/NaN readings, multi-record FASTA, upward dilution (`target > stock`), negative dead volume; strips FASTA headers before counting residues |
-| `protbench.sanger` | Pure-stdlib ABIF binary `.ab1` parser (`PBAS`/`PCON`), contiguous `Q20` trust window, batch folder triage, flank-anchored `(GGGGS)xN` repeat-linker integrity check | Internal `Q40/Q3/Q40` quality collapses split the `Q20` window; non-multiple-of-15-bp junction basecall slips flagged `AMBIGUOUS` instead of fake collapse |
+| `protbench.sanger` | Pure-stdlib ABIF binary `.ab1` parser (`PBAS`/`PCON`/`DATA1..4`/`DATA9..12`), contiguous `Q20` & `ST_span` trust windows, 5-tier physical trajectory & loading classifier, direct `.zip` batch triage, GenBank/SnapGene/FASTA construct alignment (`ab1_assess`), flank-anchored `(GGGGS)xN` repeat-linker check, `.zip`/`.fasta`/`.seq` parity | Internal `Q40/Q3/Q40` drops split `Q20`; `sec_is_neighbor` separates adjacent-base bleed from true mixed clones; `zero_pcon_strong_trace` prevents dropping high-RFU traces with all-zero `PCON`; non-multiple-of-15-bp junction slips flagged `AMBIGUOUS` |
 
 ## Install & verify
 
@@ -68,14 +68,32 @@ protbench conc --seq protein.fasta --reading 1.24 --mode bsa --chromophore plp
 # Plan 10 x 50 uL aliquots at 2 mg/mL from an 8.5 mg/mL stock with 50 uL dead volume
 protbench aliquot --current 8.5 --target 2.0 --n 10 --vol 50 --dead 50
 
-# Triage a folder of Sanger .ab1 traces offline (no Biopython needed)
+# Triage a folder or .zip archive of Sanger .ab1 traces offline (no Biopython needed)
 protbench ab1 ./sanger_run/
+protbench ab1 ./sanger_batch.zip
+
+# Align reads against FASTA / GenBank (.gb) / SnapGene (.dna) constructs & call CDS codon diffs
+protbench assess ./sanger_batch.zip --refs construct.gb
+
+# Flank-anchored repeat-linker verification (immune to repeat phase-slip)
+protbench linker ./sanger_batch.zip --construct fusion_construct.gb
+
+# Verify .zip-vs-folder SHA-256 parity or .ab1 vs paired .fasta/.seq basecalls
+protbench parity ./sanger_batch.zip ./unpacked_folder/
+protbench parity ./sanger_batch.zip
 ```
 
 ## Python usage
 
 ```python
-from protbench import ab1_linker_check, aliquot_plan, conc_from_reading, preflight_sequence
+from protbench import (
+    ab1_assess,
+    ab1_companion_parity,
+    ab1_linker_check,
+    aliquot_plan,
+    conc_from_reading,
+    preflight_sequence,
+)
 
 pf = preflight_sequence("MDDDDEEEAAAKW" * 4)
 print(pf["pI"], pf["buffer_recommendation"])

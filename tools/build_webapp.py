@@ -68,7 +68,10 @@ def build(out_dir: Path) -> None:
   textarea{{width:100%;height:110px;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-family:"SF Mono",Menlo,Consolas,monospace;font-size:12.5px;margin-bottom:10px}}
   .badge{{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;margin:3px 5px 3px 0;cursor:pointer}}
   .b-warn{{background:#fef3c7;color:#92400e;border:1px solid #fcd34d}}
+  .b-bleed{{background:#f1f5f9;color:#475569;border:1px solid #cbd5e1}}
   .b-ok{{background:#dcfce7;color:#166534;border:1px solid #86efac}}
+  .v-box{{margin-top:16px;padding-top:14px;border-top:1px solid #e2e8f0}}
+  .v-out{{margin-top:10px;padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid #cbd5e1;font-family:"SF Mono",Menlo,Consolas,monospace;font-size:12px;white-space:pre-wrap;display:none}}
 </style>
 </head>
 <body>
@@ -111,6 +114,14 @@ def build(out_dir: Path) -> None:
     </div>
     <div id="mixed-bar" style="margin-bottom:10px"></div>
     <div class="scroll-box" id="sbox"><canvas id="cv" height="265"></canvas></div>
+    <div class="v-box">
+      <div style="font-weight:700;font-size:13.5px;margin-bottom:6px" data-en="3. Reference Construct &amp; Repeat-Linker Check (100% Client-Side WASM)" data-ja="3. 参照コンストラクト整列・リピートリンカー検証（完全ローカルWASM実行）">3. Reference Construct &amp; Repeat-Linker Check (100% Client-Side WASM)</div>
+      <textarea id="ref-in" style="height:82px" placeholder="Paste reference DNA, FASTA (&gt;construct...), or GenBank (LOCUS ... ORIGIN) to run ab1_assess + ab1_linker_check locally in WASM..."></textarea>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn pri" onclick="runAb1Verify()" data-en="▶ Verify Construct &amp; Linker (WASM)" data-ja="▶ コンストラクト・リンカー検証">▶ Verify Construct &amp; Linker (WASM)</button>
+      </div>
+      <div class="v-out" id="verify-out"></div>
+    </div>
   </div>
 
   <div id="pane-pf" class="panel" style="display:none">
@@ -134,6 +145,7 @@ let PF = {pf_json};
 let TAB = 'ab1';
 let LANG = 'en';
 let pyodideReady = null;
+let CURRENT_AB1_BYTES = null;
 
 function setLang(l){{
   LANG = l;
@@ -156,18 +168,26 @@ function jumpTo(sampleX){{
 }}
 function renderAb1Meta(){{
   if(!TRACE.ok){{ document.getElementById('ab1-cards').innerHTML='<div class="card">'+TRACE.error+'</div>'; return; }}
+  const clsVal = (TRACE.trace_class||'—') + (TRACE.zero_pcon_strong_trace ? ' · ZERO-PCON STRONG' : '');
   const items = [
     [LANG==='en'?'File':'ファイル', TRACE.file],
     [LANG==='en'?'Read Length':'読取塩基長', TRACE.length+' bp'],
     [LANG==='en'?'Mean Phred Q':'平均 Phred Q', TRACE.meanQ],
     [LANG==='en'?'Q20 Trust Window':'連続 Q20 区間', TRACE.q20_window[0]+'–'+TRACE.q20_window[1]+' ('+TRACE.q20_window_len+' bp)'],
-    [LANG==='en'?'Mixed Peaks (>=25%)':'副ピーク (>=25%)', (TRACE.mixed_peaks||[]).length]
+    [LANG==='en'?'Single-Template Span (ST)':'単一鋳型連続長 (ST)', (TRACE.st_span!==undefined?TRACE.st_span+' bp':'—')],
+    [LANG==='en'?'5-Tier Trace Class':'5段階波形判定', clsVal],
+    [LANG==='en'?'Loading Diagnosis':'鋳型量・減衰診断', TRACE.loading_diagnosis||'—']
   ];
-  document.getElementById('ab1-cards').innerHTML = items.map(x=>'<div class="card"><div class="lbl">'+x[0]+'</div><div class="val">'+x[1]+'</div></div>').join('');
+  document.getElementById('ab1-cards').innerHTML = items.map(x=>'<div class="card"><div class="lbl">'+x[0]+'</div><div class="val" style="font-size:15.5px">'+x[1]+'</div></div>').join('');
   const mp = TRACE.mixed_peaks||[];
-  document.getElementById('mixed-bar').innerHTML = mp.length
-    ? mp.map(m=>'<span class="badge b-warn" onclick="jumpTo('+m.sample_x+')">⚠ pos '+m.pos_1based+': '+m.primary_base+'/'+m.secondary_base+' ('+Math.round(m.ratio*100)+'%) — '+(LANG==='en'?'click to jump':'クリックで移動')+'</span>').join('')
-    : '<span class="badge b-ok">'+(LANG==='en'?'✓ 0 secondary peaks >= 25%':'✓ 25%以上の副ピークなし')+'</span>';
+  const zpBadge = TRACE.zero_pcon_strong_trace
+    ? '<span class="badge b-warn">'+(LANG==='en'?'⚠ Zero-PCON strong trace (h1='+TRACE.h1_body_med+' RFU)':'⚠ PCON=0 強蛍光波形 (h1='+TRACE.h1_body_med+' RFU)')+'</span>'
+    : '';
+  document.getElementById('mixed-bar').innerHTML = zpBadge + (mp.length
+    ? mp.map(m=> m.sec_is_neighbor
+        ? '<span class="badge b-bleed" onclick="jumpTo('+m.sample_x+')">↷ '+(LANG==='en'?'Neighbor bleed pos ':'隣接漏れ pos ')+m.pos_1based+': '+m.primary_base+'/'+m.secondary_base+' ('+Math.round(m.ratio*100)+'%)</span>'
+        : '<span class="badge b-warn" onclick="jumpTo('+m.sample_x+')">⚠ '+(LANG==='en'?'Mixed pos ':'混入疑い pos ')+m.pos_1based+': '+m.primary_base+'/'+m.secondary_base+' ('+Math.round(m.ratio*100)+'%) — '+(LANG==='en'?'click to jump':'クリックで移動')+'</span>').join('')
+    : '<span class="badge b-ok">'+(LANG==='en'?'✓ 0 secondary peaks >= 25%':'✓ 25%以上の副ピークなし')+'</span>');
 }}
 function drawTrace(){{
   if(!TRACE.ok) return;
@@ -258,12 +278,35 @@ function handleDrop(ev){{
 }}
 async function loadAb1File(file){{
   const buf = new Uint8Array(await file.arrayBuffer());
+  CURRENT_AB1_BYTES = buf;
   const py = await ensurePy();
   py.globals.set('_ab1_bytes', buf);
   py.globals.set('_ab1_name', file.name);
   const out = await py.runPythonAsync("import json; from protbench.sanger import read_ab1_traces; json.dumps(read_ab1_traces(_ab1_bytes.to_py(), name=_ab1_name))");
   TRACE = JSON.parse(out);
   renderAb1Meta(); drawTrace();
+}}
+async function runAb1Verify(){{
+  const refTxt = document.getElementById('ref-in').value.trim();
+  const box = document.getElementById('verify-out');
+  if(!refTxt){{ box.style.display='block'; box.textContent = LANG==='en'?'Paste a reference construct first.':'先に参照コンストラクト配列を入力してください。'; return; }}
+  const py = await ensurePy();
+  let bytes = CURRENT_AB1_BYTES;
+  if(!bytes){{
+    const bin = atob(DEMO_AB1_B64);
+    bytes = new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+  }}
+  const ab1Name = (TRACE.file || 'trace.ab1').replace(/[\\\\/]/g, '_');
+  const ext = refTxt.startsWith('LOCUS') ? '.gb' : '.fasta';
+  py.FS.mkdirTree('/tmp');
+  py.FS.writeFile('/tmp/' + ab1Name, bytes);
+  py.FS.writeFile('/tmp/ref' + ext, (refTxt.startsWith('>') || refTxt.startsWith('LOCUS')) ? refTxt : '>ref\\n' + refTxt);
+  py.globals.set('_ap_path', '/tmp/' + ab1Name);
+  py.globals.set('_rp_path', '/tmp/ref' + ext);
+  const out = await py.runPythonAsync("import json\\nfrom protbench.sanger import ab1_assess, ab1_linker_check\\nres = {{'assess': ab1_assess(_ap_path, _rp_path), 'linker': ab1_linker_check(_ap_path, _rp_path)}}\\njson.dumps(res, indent=2)");
+  box.style.display = 'block';
+  box.textContent = out;
 }}
 async function runPreflight(){{
   const py = await ensurePy();
